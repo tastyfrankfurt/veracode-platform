@@ -1,0 +1,32 @@
+name: Tag Releases
+
+# Merging a version bump to main tags that crate and starts its release.
+on:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tag-releases
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push tags
+      actions: write # start the release workflow
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0 # tags and history
+
+    - name: Tag new versions
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        .github/scripts/tag-releases.sh

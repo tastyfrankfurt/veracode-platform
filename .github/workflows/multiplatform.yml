@@ -7,6 +7,8 @@ on:
       - 'veracmek/v*'
       - 'veraaudit/v*'
       - 'veracode-api/v*'
+  # Started by tag-releases.yml, always with a tag as the ref
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -42,6 +44,24 @@ jobs:
           echo "is_binary=true" >> $GITHUB_OUTPUT
         else
           echo "is_binary=false" >> $GITHUB_OUTPUT
+        fi
+
+    - name: Verify tag matches Cargo.toml version
+      run: |
+        if [[ "$GITHUB_REF" != refs/tags/* ]]; then
+          echo "::error::Run this workflow on a release tag, not $GITHUB_REF"
+          exit 1
+        fi
+        TAG_NAME=${GITHUB_REF#refs/tags/}
+        CRATE=${TAG_NAME%%/*}
+        case "$CRATE" in
+          verascan|veracmek|veraaudit|veracode-api) ;;
+          *) echo "::error::Unknown crate in tag $TAG_NAME"; exit 1 ;;
+        esac
+        EXPECTED="$CRATE/v$(grep -m1 '^version = ' "$CRATE/Cargo.toml" | cut -d'"' -f2)"
+        if [[ "$TAG_NAME" != "$EXPECTED" ]]; then
+          echo "::error::Tag is $TAG_NAME but Cargo.toml says $EXPECTED"
+          exit 1
         fi
 
     - name: Create Release
@@ -103,7 +123,7 @@ jobs:
 
         Rust client library for the Veracode platform.
 
-        **Published to crates.io:** \`veracode-platform = \"${VERSION#v}\"\`
+        This version is not published to crates.io. To use it, depend on the git tag \`$TAG_NAME\`.
 
         This is a library release with no binary artifacts."
         fi
