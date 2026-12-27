@@ -1901,7 +1901,7 @@ mod security_tests {
             .. ProptestConfig::default()
         })]
 
-        /// Property: ApiCredential Debug output must NEVER contain the actual API key
+        /// Property: `ApiCredential` Debug output must NEVER contain the actual API key
         ///
         /// Security concern: API keys exposed in logs/debug output could lead to:
         /// - Unauthorized access to Veracode accounts
@@ -1945,7 +1945,7 @@ mod security_tests {
             );
         }
 
-        /// Property: ApiCredential with None api_key should not leak information
+        /// Property: `ApiCredential` with None `api_key` should not leak information
         #[test]
         fn api_credential_debug_handles_none_safely(
             api_id in "[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}",
@@ -2077,7 +2077,7 @@ mod security_tests {
             .. ProptestConfig::default()
         })]
 
-        /// Property: UserQuery builder must handle arbitrary strings safely
+        /// Property: `UserQuery` builder must handle arbitrary strings safely
         ///
         /// Security concern: SQL injection, command injection, or buffer overflow
         /// via malicious username/email strings
@@ -2108,7 +2108,7 @@ mod security_tests {
 
         /// Property: Query parameter building must not cause excessive allocations
         ///
-        /// Security concern: Memory exhaustion DoS via large inputs
+        /// Security concern: Memory exhaustion `DoS` via large inputs
         #[test]
         fn user_query_params_bounded_memory(
             username in ".*",
@@ -2153,7 +2153,7 @@ mod security_tests {
             .. ProptestConfig::default()
         })]
 
-        /// Property: CreateUserRequest must handle arbitrary string inputs without panic
+        /// Property: `CreateUserRequest` must handle arbitrary string inputs without panic
         ///
         /// Security concern: Injection attacks via user creation fields
         #[test]
@@ -2189,7 +2189,7 @@ mod security_tests {
             }
         }
 
-        /// Property: CreateTeamRequest must handle arbitrary team names safely
+        /// Property: `CreateTeamRequest` must handle arbitrary team names safely
         ///
         /// Security concern: Injection attacks or memory exhaustion via team names
         #[test]
@@ -2259,7 +2259,7 @@ mod security_tests {
             }
         }
 
-        /// Property: PageInfo calculations must not overflow
+        /// Property: `PageInfo` calculations must not overflow
         #[test]
         fn page_info_calculations_safe(
             number in 0u32..1000u32,
@@ -2307,7 +2307,7 @@ mod security_tests {
             .. ProptestConfig::default()
         })]
 
-        /// Property: IdentityError Display should not leak sensitive info
+        /// Property: `IdentityError` Display should not leak sensitive info
         ///
         /// Security concern: Error messages might expose internal details
         #[test]
@@ -2359,7 +2359,7 @@ mod security_tests {
             .. ProptestConfig::default()
         })]
 
-        /// Property: Converting UserQuery to Vec should be memory-safe
+        /// Property: Converting `UserQuery` to Vec should be memory-safe
         ///
         /// Security concern: Move semantics must not cause use-after-free
         #[test]
@@ -2403,7 +2403,7 @@ mod security_tests {
             .. ProptestConfig::default()
         })]
 
-        /// Property: UserType serialization must be consistent and safe
+        /// Property: `UserType` serialization must be consistent and safe
         #[test]
         fn user_type_serialization_safe(
             user_type_idx in 0usize..4,

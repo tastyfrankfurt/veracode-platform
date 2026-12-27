@@ -461,7 +461,7 @@ mod proptest_security {
         }
 
         /// Property: Custom depth limits must be respected
-        /// Tests that the max_depth parameter is correctly enforced
+        /// Tests that the `max_depth` parameter is correctly enforced
         #[test]
         fn proptest_custom_depth_limit_enforced(
             max_depth in 5usize..=MAX_JSON_DEPTH,
@@ -753,7 +753,7 @@ mod proptest_security {
         })]
 
         /// Property: Integer overflow in depth calculation must be prevented
-        /// Tests that saturating_add prevents overflow panics
+        /// Tests that `saturating_add` prevents overflow panics
         #[test]
         fn proptest_depth_calculation_no_overflow(
             // Test with realistic depths that shouldn't overflow
@@ -818,7 +818,7 @@ mod proptest_security {
         }
 
         /// Property: Very deep recursion must be bounded
-        /// Tests that calculate_depth_limited provides early termination
+        /// Tests that `calculate_depth_limited` provides early termination
         #[test]
         fn proptest_recursion_bounded(
             depth in (MAX_JSON_DEPTH + 1)..=60,

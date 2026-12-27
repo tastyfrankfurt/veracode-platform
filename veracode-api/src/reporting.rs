@@ -1514,7 +1514,7 @@ mod tests {
             }
 
             /// Property: Saturating multiply should never overflow
-            /// Tests u64 saturating multiplication behavior (for delay_secs)
+            /// Tests u64 saturating multiplication behavior (for `delay_secs`)
             #[test]
             fn proptest_saturating_mul_never_overflows(
                 a in 0u64..=u64::MAX / 2,
@@ -1536,7 +1536,7 @@ mod tests {
             }
 
             /// Property: Counter increments should never overflow
-            /// Tests the specific pattern used in poll_report_status and get_all_audit_log_pages
+            /// Tests the specific pattern used in `poll_report_status` and `get_all_audit_log_pages`
             #[test]
             fn proptest_counter_increment_safety(
                 start in 0u32..=u32::MAX - 1000,
@@ -1563,7 +1563,7 @@ mod tests {
             }
 
             /// Property: Page iteration should handle near-MAX values safely
-            /// Tests the pagination loop in get_all_audit_log_pages
+            /// Tests the pagination loop in `get_all_audit_log_pages`
             #[test]
             fn proptest_page_iteration_overflow_safety(
                 total_pages in 1u32..=1000u32,

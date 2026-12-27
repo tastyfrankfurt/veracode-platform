@@ -1844,7 +1844,7 @@ pub fn execute_assessment_scan(
             export_results_path: export_results.clone(),
             deleteincompletescan: *deleteincompletescan,
             break_build: *break_build,
-            policy_wait_max_retries: 30, // Default: 30 retries (5 minutes)
+            policy_wait_max_retries: 60, // 60 retries (10 minutes)
             policy_wait_retry_delay_seconds: 10, // Default: 10 seconds between retries
             force_buildinfo_api: *force_buildinfo_api, // CLI flag for forcing buildinfo API
             strict_sandbox: *strict_sandbox, // CLI flag for treating Conditional Pass as failure for sandbox scans
@@ -2231,7 +2231,7 @@ pub fn execute_monitor_scan(veracode_config: &VeracodeConfig, args: &Args) -> Re
             export_results_path: export_results.clone(),
             deleteincompletescan: 1,
             break_build: *break_build,
-            policy_wait_max_retries: 30,
+            policy_wait_max_retries: 60, // 60 retries (10 minutes)
             policy_wait_retry_delay_seconds: 10,
             force_buildinfo_api: *force_buildinfo_api,
             strict_sandbox: *strict_sandbox,

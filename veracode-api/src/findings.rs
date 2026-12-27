@@ -4,6 +4,7 @@
 //! with support for pagination, filtering, and automatic collection of all results.
 
 use crate::json_validator::{MAX_JSON_DEPTH, validate_json_depth};
+use crate::policy::null_as_default;
 use crate::{VeracodeClient, VeracodeError};
 use log::{debug, error, warn};
 use serde::{Deserialize, Serialize};
@@ -116,12 +117,12 @@ pub struct RestFinding {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct FindingsEmbedded {
     /// Array of findings
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     pub findings: Vec<RestFinding>,
 }
 
 /// HAL link structure
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HalLink {
     /// URL for this link
     pub href: String,
@@ -131,18 +132,19 @@ pub struct HalLink {
 }
 
 /// HAL links in findings response
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct FindingsLinks {
     /// Link to first page (optional - may not be present for single page results)
     pub first: Option<HalLink>,
     /// Link to current page (self)
-    #[serde(rename = "self")]
+    #[serde(rename = "self", default)]
     pub self_link: HalLink,
     /// Link to next page (optional)
     pub next: Option<HalLink>,
     /// Link to last page (optional - may not be present for single page results)
     pub last: Option<HalLink>,
     /// Link to application
+    #[serde(default)]
     pub application: HalLink,
     /// Link to SCA findings (optional)
     pub sca: Option<HalLink>,
@@ -169,10 +171,10 @@ pub struct FindingsResponse {
     /// Embedded findings data
     ///
     /// Absent when the scan has no findings (`total_elements` is 0).
-    #[serde(rename = "_embedded", default)]
+    #[serde(rename = "_embedded", default, deserialize_with = "null_as_default")]
     pub embedded: FindingsEmbedded,
     /// HAL navigation links
-    #[serde(rename = "_links")]
+    #[serde(rename = "_links", default, deserialize_with = "null_as_default")]
     pub links: FindingsLinks,
     /// Pagination information
     pub page: PageInfo,
@@ -182,21 +184,9 @@ impl FindingsResponse {
     /// Build an empty response (zero findings, a single page, last page)
     #[must_use]
     pub fn empty() -> Self {
-        let link = || HalLink {
-            href: String::new(),
-            templated: None,
-        };
         Self {
             embedded: FindingsEmbedded::default(),
-            links: FindingsLinks {
-                first: None,
-                self_link: link(),
-                next: None,
-                last: None,
-                application: link(),
-                sca: None,
-                sandbox: None,
-            },
+            links: FindingsLinks::default(),
             page: PageInfo {
                 size: 0,
                 total_elements: 0,
@@ -241,6 +231,16 @@ impl FindingsResponse {
     pub fn total_elements(&self) -> u32 {
         self.page.total_elements
     }
+}
+
+/// All findings for a query, with whether an empty result can be trusted
+#[derive(Debug, Clone)]
+pub struct CollectedFindings {
+    /// Findings from every page
+    pub findings: Vec<RestFinding>,
+    /// False when the API answered with an empty body instead of stating a count,
+    /// so having no findings does not prove that the scan is clean
+    pub confirmed: bool,
 }
 
 /// Query parameters for findings API
@@ -393,6 +393,20 @@ impl FindingsApi {
         &self,
         query: &FindingsQuery<'_>,
     ) -> Result<FindingsResponse, FindingsError> {
+        Ok(self.fetch_page(query).await?.unwrap_or_else(|| {
+            warn!(
+                "Findings API returned an empty body for app {}; treating as zero findings",
+                query.app_guid
+            );
+            FindingsResponse::empty()
+        }))
+    }
+
+    /// Fetch one page. `None` means the API answered successfully but with no body.
+    async fn fetch_page(
+        &self,
+        query: &FindingsQuery<'_>,
+    ) -> Result<Option<FindingsResponse>, FindingsError> {
         debug!("Getting findings for app: {}", query.app_guid);
 
         let endpoint = format!("/appsec/v2/applications/{}/findings", query.app_guid);
@@ -506,12 +520,8 @@ impl FindingsApi {
             debug!("Raw API response (status {status}): {response_text}");
         }
 
-        if let Some(empty) = Self::classify_response(status.as_u16(), &response_text, query)? {
-            warn!(
-                "Findings API returned an empty body (HTTP {status}) for app {}; treating as zero findings",
-                query.app_guid
-            );
-            return Ok(empty);
+        if Self::classify_response(status.as_u16(), &response_text, query)?.is_some() {
+            return Ok(None);
         }
 
         // Validate JSON depth before parsing to prevent DoS attacks
@@ -538,7 +548,21 @@ impl FindingsApi {
             findings_response.total_pages()
         );
 
-        Ok(findings_response)
+        // A page that should hold findings but does not must never look like a clean scan
+        if findings_response.findings().is_empty()
+            && findings_response.total_elements() > 0
+            && findings_response.current_page() < findings_response.total_pages()
+        {
+            return Err(FindingsError::RequestFailed {
+                source: VeracodeError::InvalidResponse(format!(
+                    "Findings API reported {} findings but returned none on page {}",
+                    findings_response.total_elements(),
+                    findings_response.current_page()
+                )),
+            });
+        }
+
+        Ok(Some(findings_response))
     }
 
     /// Whether an HTTP status from the findings endpoint is transient and worth retrying.
@@ -619,6 +643,19 @@ impl FindingsApi {
         &self,
         query: &FindingsQuery<'_>,
     ) -> Result<Vec<RestFinding>, FindingsError> {
+        Ok(self.collect_findings(query).await?.findings)
+    }
+
+    /// Get all findings, and whether the API positively confirmed the result
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the API request fails, the findings cannot be retrieved,
+    /// or authentication/authorization fails.
+    pub async fn collect_findings(
+        &self,
+        query: &FindingsQuery<'_>,
+    ) -> Result<CollectedFindings, FindingsError> {
         debug!("Getting all findings for app: {}", query.app_guid);
 
         let mut all_findings = Vec::new();
@@ -630,7 +667,24 @@ impl FindingsApi {
             page_query.page = Some(current_page);
             page_query.size = Some(page_size);
 
-            let response = self.get_findings(&page_query).await?;
+            let Some(response) = self.fetch_page(&page_query).await? else {
+                warn!(
+                    "Findings API returned an empty body for app {} (page {current_page})",
+                    query.app_guid
+                );
+                if current_page > 0 {
+                    // Earlier pages promised more findings: do not return a partial list
+                    return Err(FindingsError::RequestFailed {
+                        source: VeracodeError::InvalidResponse(format!(
+                            "Findings API returned an empty body for page {current_page}"
+                        )),
+                    });
+                }
+                return Ok(CollectedFindings {
+                    findings: all_findings,
+                    confirmed: false,
+                });
+            };
 
             if response.findings().is_empty() {
                 debug!("No more findings found on page {current_page}");
@@ -670,7 +724,10 @@ impl FindingsApi {
             all_findings.len(),
             current_page.saturating_add(1)
         );
-        Ok(all_findings)
+        Ok(CollectedFindings {
+            findings: all_findings,
+            confirmed: true,
+        })
     }
 
     /// Get policy scan findings (convenience method)
@@ -903,7 +960,7 @@ mod proptest_security {
             .. ProptestConfig::default()
         })]
 
-        /// Property: is_last_page() must correctly handle edge cases and overflow
+        /// Property: `is_last_page()` must correctly handle edge cases and overflow
         ///
         /// Security concern: Off-by-one errors in pagination could cause:
         /// - Infinite loops fetching data
@@ -934,7 +991,7 @@ mod proptest_security {
             }
         }
 
-        /// Property: has_next_page() must be consistent with next link presence
+        /// Property: `has_next_page()` must be consistent with next link presence
         ///
         /// Security concern: Inconsistent state could cause data loss or infinite loops
         #[test]
@@ -971,7 +1028,7 @@ mod proptest_security {
 
         /// Property: Page number accessors must never panic
         ///
-        /// Security concern: Panics in public API functions could cause DoS
+        /// Security concern: Panics in public API functions could cause `DoS`
         #[test]
         fn prop_page_accessors_never_panic(
             current in any::<u32>(),
@@ -1112,7 +1169,7 @@ mod proptest_security {
             }
         }
 
-        /// Property: saturating_sub must prevent underflow in all cases
+        /// Property: `saturating_sub` must prevent underflow in all cases
         ///
         /// Security concern: Integer underflow could cause incorrect behavior
         #[test]
@@ -1172,7 +1229,7 @@ mod proptest_security {
 
         /// Property: Findings response must handle empty and large finding lists
         ///
-        /// Security concern: DoS via excessive findings or incorrect empty handling
+        /// Security concern: `DoS` via excessive findings or incorrect empty handling
         #[test]
         #[allow(clippy::cast_possible_truncation)] // Test data: finding_count < 1000, fits in u32
         #[allow(clippy::arithmetic_side_effects)] // Test data: controlled small values
@@ -1386,7 +1443,7 @@ mod proptest_security {
             assert_eq!(deserialized.finding_details.file_line_number, line_number);
         }
 
-        /// Property: PageInfo must handle edge cases without overflow
+        /// Property: `PageInfo` must handle edge cases without overflow
         ///
         /// Security concern: Pagination arithmetic could overflow
         #[test]
