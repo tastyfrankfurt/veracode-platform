@@ -21,7 +21,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
     
     - name: Install Linux dependencies
       if: matrix.os == 'ubuntu-latest'
@@ -56,24 +56,25 @@ jobs:
       run: rustup target add ${{ matrix.target }}
 
     - name: Install cargo-audit and cargo-auditable
-      run: |
-        cargo install cargo-audit --locked
-        cargo install cargo-auditable --locked
+      uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
+      with:
+        tool: cargo-audit,cargo-auditable
+        fallback: none
     
     - name: Cache cargo registry
-      uses: actions/cache@v3
+      uses: actions/cache@v6
       with:
         path: ~/.cargo/registry
         key: ${{ runner.os }}-${{ matrix.target }}-cargo-registry-${{ hashFiles('Cargo.lock') }}
     
     - name: Cache cargo index
-      uses: actions/cache@v3
+      uses: actions/cache@v6
       with:
         path: ~/.cargo/git
         key: ${{ runner.os }}-${{ matrix.target }}-cargo-index-${{ hashFiles('Cargo.lock') }}
     
     - name: Cache cargo build
-      uses: actions/cache@v3
+      uses: actions/cache@v6
       with:
         path: target
         key: ${{ runner.os }}-${{ matrix.target }}-cargo-build-target-${{ hashFiles('Cargo.lock') }}
@@ -98,7 +99,7 @@ jobs:
       run: cargo audit
 
     - name: Upload build artifacts
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: binaries-${{ matrix.target }}
         path: |
