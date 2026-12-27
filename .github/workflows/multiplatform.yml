@@ -141,156 +141,94 @@ jobs:
       contents: write
     strategy:
       matrix:
+        # Only the tagged crate is built, on each platform
         include:
-          # verascan builds
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            package: verascan
-            binary_name: verascan
-            asset_name: verascan-linux-gnu-amd64
+            platform: linux-gnu-amd64
           - os: ubuntu-latest
             target: x86_64-unknown-linux-musl
-            package: verascan
-            binary_name: verascan
-            asset_name: verascan-linux-musl-amd64
+            platform: linux-musl-amd64
           - os: windows-latest
             target: x86_64-pc-windows-gnu
-            package: verascan
-            binary_name: verascan.exe
-            asset_name: verascan-windows-gnu-amd64.exe
+            platform: windows-gnu-amd64.exe
+            exe: .exe
           - os: macos-latest
             target: aarch64-apple-darwin
-            package: verascan
-            binary_name: verascan
-            asset_name: verascan-macos-arm64
-          # veracmek builds
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            package: veracmek
-            binary_name: veracmek
-            asset_name: veracmek-linux-gnu-amd64
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-musl
-            package: veracmek
-            binary_name: veracmek
-            asset_name: veracmek-linux-musl-amd64
-          - os: windows-latest
-            target: x86_64-pc-windows-gnu
-            package: veracmek
-            binary_name: veracmek.exe
-            asset_name: veracmek-windows-gnu-amd64.exe
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            package: veracmek
-            binary_name: veracmek
-            asset_name: veracmek-macos-arm64
-          # veraaudit builds
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            package: veraaudit
-            binary_name: veraaudit
-            asset_name: veraaudit-linux-gnu-amd64
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-musl
-            package: veraaudit
-            binary_name: veraaudit
-            asset_name: veraaudit-linux-musl-amd64
-          - os: windows-latest
-            target: x86_64-pc-windows-gnu
-            package: veraaudit
-            binary_name: veraaudit.exe
-            asset_name: veraaudit-windows-gnu-amd64.exe
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            package: veraaudit
-            binary_name: veraaudit
-            asset_name: veraaudit-macos-arm64
+            platform: macos-arm64
+
+    env:
+      PACKAGE: ${{ needs.create-release.outputs.package_name }}
+      BINARY_NAME: ${{ needs.create-release.outputs.package_name }}${{ matrix.exe }}
+      ASSET_NAME: ${{ needs.create-release.outputs.package_name }}-${{ matrix.platform }}
 
     runs-on: ${{ matrix.os }}
 
     steps:
-    # Skip this build if package doesn't match the tag
-    - name: Check package match
-      id: check_package
-      shell: bash
-      run: |
-        if [[ "${{ matrix.package }}" != "${{ needs.create-release.outputs.package_name }}" ]]; then
-          echo "Skipping build for ${{ matrix.package }} (tagged package is ${{ needs.create-release.outputs.package_name }})"
-          echo "skip=true" >> $GITHUB_OUTPUT
-        else
-          echo "Building ${{ matrix.package }}"
-          echo "skip=false" >> $GITHUB_OUTPUT
-        fi
-
     - uses: actions/checkout@v4
-      if: steps.check_package.outputs.skip != 'true'
     
     - name: Install Linux dependencies
-      if: matrix.os == 'ubuntu-latest' && steps.check_package.outputs.skip != 'true'
+      if: matrix.os == 'ubuntu-latest'
       run: |
         sudo apt-get update
         sudo apt-get install -y build-essential ca-certificates
 
     - name: Install musl tools for musl target
-      if: matrix.target == 'x86_64-unknown-linux-musl' && steps.check_package.outputs.skip != 'true'
+      if: matrix.target == 'x86_64-unknown-linux-musl'
       run: |
         sudo apt-get install -y musl-tools musl-dev
 
     - name: Setup Rust
-      if: steps.check_package.outputs.skip != 'true'
       uses: actions-rs/toolchain@v1
       with:
         toolchain: stable
         override: true
 
     - name: Add target
-      if: steps.check_package.outputs.skip != 'true'
       run: rustup target add ${{ matrix.target }}
 
     - name: Install cargo-audit and cargo-auditable
-      if: steps.check_package.outputs.skip != 'true'
       run: |
         cargo install cargo-audit --locked
         cargo install cargo-auditable --locked
 
     - name: Install build-essential for glibc Linux
-      if: matrix.target == 'x86_64-unknown-linux-gnu' && steps.check_package.outputs.skip != 'true'
+      if: matrix.target == 'x86_64-unknown-linux-gnu'
       run: |
         sudo apt-get update
         sudo apt-get install -y build-essential libssl-dev pkg-config libc6-dev libssl3
 
     - name: Install mingw-w64 for Windows GNU target
-      if: matrix.os == 'windows-latest' && steps.check_package.outputs.skip != 'true'
+      if: matrix.os == 'windows-latest'
       run: |
         # Install mingw-w64 via chocolatey
         choco install mingw
 
     - name: Build release binary
-      if: steps.check_package.outputs.skip != 'true'
-      run: cargo auditable build --profile release --target ${{ matrix.target }} -p ${{ matrix.package }}
+      shell: bash
+      run: cargo auditable build --profile release --target ${{ matrix.target }} -p "$PACKAGE"
 
     - name: Create zip archive Windows
-      if: matrix.os == 'windows-latest' && steps.check_package.outputs.skip != 'true'
+      if: matrix.os == 'windows-latest'
       shell: bash
       run: |
         cd target/${{ matrix.target }}/release/
-        7z a ../../../${{ matrix.asset_name }}.zip ${{ matrix.binary_name }}
+        7z a "../../../$ASSET_NAME.zip" "$BINARY_NAME"
 
     - name: Create zip archive Linux/Mac
-      if: matrix.os != 'windows-latest' && steps.check_package.outputs.skip != 'true'
+      if: matrix.os != 'windows-latest'
       run: |
         cd target/${{ matrix.target }}/release/
-        zip ../../../${{ matrix.asset_name }}.zip ${{ matrix.binary_name }}
+        zip "../../../$ASSET_NAME.zip" "$BINARY_NAME"
 
     - name: Upload Release Asset
-      if: steps.check_package.outputs.skip != 'true'
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       shell: bash
       run: |
         TAG_NAME=${GITHUB_REF#refs/tags/}
         gh release upload "$TAG_NAME" \
-          ${{ matrix.asset_name }}.zip
+          "$ASSET_NAME.zip"
 
   publish-crate:
     needs: create-release
