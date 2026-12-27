@@ -24,7 +24,7 @@ jobs:
       is_binary: ${{ steps.parse_tag.outputs.is_binary }}
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
     - name: Parse tag
       id: parse_tag
@@ -175,7 +175,7 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
     
     - name: Install Linux dependencies
       if: matrix.os == 'ubuntu-latest'
@@ -248,7 +248,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
     - name: Setup Rust
       uses: actions-rs/toolchain@v1
