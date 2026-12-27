@@ -56,9 +56,10 @@ jobs:
       run: rustup target add ${{ matrix.target }}
 
     - name: Install cargo-audit and cargo-auditable
-      run: |
-        cargo install cargo-audit --locked
-        cargo install cargo-auditable --locked
+      uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
+      with:
+        tool: cargo-audit,cargo-auditable
+        fallback: none
     
     - name: Cache cargo registry
       uses: actions/cache@v3

@@ -291,6 +291,12 @@ cargo doc --open
 cargo doc --workspace
 ```
 
+## Releasing
+
+Each crate has its own version. To release one, bump `version` in its `Cargo.toml`, update its `CHANGELOG.md`, and merge to `main`. The Tag Releases workflow then creates the `<crate>/v<version>` tag and starts the release build. Do not push release tags by hand.
+
+A change to `veracode-api` only reaches a CLI tool when that tool's own version is bumped. The Tag Releases run summary lists tools with unreleased changes.
+
 ## Running Examples
 
 ### API Library Examples
