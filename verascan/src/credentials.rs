@@ -881,7 +881,7 @@ mod tests {
             }
 
             /// Security Property 4: Both validators agree on ASCII inputs
-            /// Ensures validate_api_credential and validate_api_credential_ascii have identical behavior
+            /// Ensures `validate_api_credential` and `validate_api_credential_ascii` have identical behavior
             #[test]
             fn validators_agree_on_ascii_inputs(s in "[\\x00-\\x7F]{0,128}") {
                 let result1 = validate_api_credential(&s, "test");

@@ -1824,7 +1824,7 @@ mod proptest_security {
         }
 
         /// Property: HTML without tags returns input unchanged (zero-copy optimization)
-        /// Tests Cow::Borrowed optimization path
+        /// Tests `Cow::Borrowed` optimization path
         #[test]
         fn proptest_html_no_tags_unchanged(
             plain_text in "[a-zA-Z0-9 ,.!?]{1,200}",
@@ -1933,7 +1933,7 @@ mod proptest_security {
         })]
 
         /// Property: Zero or negative segment count must be rejected
-        /// Prevents division-by-zero DoS attacks
+        /// Prevents division-by-zero `DoS` attacks
         #[test]
         fn proptest_segment_count_validation_rejects_invalid(
             invalid_count in -1000i32..=0i32,
@@ -1969,7 +1969,7 @@ mod proptest_security {
         }
 
         /// Property: Segment boundary calculation must be safe
-        /// Tests that start_idx and end_idx calculations don't overflow or panic
+        /// Tests that `start_idx` and `end_idx` calculations don't overflow or panic
         #[test]
         fn proptest_segment_boundaries_safe(
             file_size in 1usize..=1_000_000,

@@ -960,7 +960,7 @@ mod proptest_security {
             .. ProptestConfig::default()
         })]
 
-        /// Property: is_last_page() must correctly handle edge cases and overflow
+        /// Property: `is_last_page()` must correctly handle edge cases and overflow
         ///
         /// Security concern: Off-by-one errors in pagination could cause:
         /// - Infinite loops fetching data
@@ -991,7 +991,7 @@ mod proptest_security {
             }
         }
 
-        /// Property: has_next_page() must be consistent with next link presence
+        /// Property: `has_next_page()` must be consistent with next link presence
         ///
         /// Security concern: Inconsistent state could cause data loss or infinite loops
         #[test]
@@ -1028,7 +1028,7 @@ mod proptest_security {
 
         /// Property: Page number accessors must never panic
         ///
-        /// Security concern: Panics in public API functions could cause DoS
+        /// Security concern: Panics in public API functions could cause `DoS`
         #[test]
         fn prop_page_accessors_never_panic(
             current in any::<u32>(),
@@ -1169,7 +1169,7 @@ mod proptest_security {
             }
         }
 
-        /// Property: saturating_sub must prevent underflow in all cases
+        /// Property: `saturating_sub` must prevent underflow in all cases
         ///
         /// Security concern: Integer underflow could cause incorrect behavior
         #[test]
@@ -1229,7 +1229,7 @@ mod proptest_security {
 
         /// Property: Findings response must handle empty and large finding lists
         ///
-        /// Security concern: DoS via excessive findings or incorrect empty handling
+        /// Security concern: `DoS` via excessive findings or incorrect empty handling
         #[test]
         #[allow(clippy::cast_possible_truncation)] // Test data: finding_count < 1000, fits in u32
         #[allow(clippy::arithmetic_side_effects)] // Test data: controlled small values
@@ -1443,7 +1443,7 @@ mod proptest_security {
             assert_eq!(deserialized.finding_details.file_line_number, line_number);
         }
 
-        /// Property: PageInfo must handle edge cases without overflow
+        /// Property: `PageInfo` must handle edge cases without overflow
         ///
         /// Security concern: Pagination arithmetic could overflow
         #[test]

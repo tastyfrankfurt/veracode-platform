@@ -1465,7 +1465,7 @@ mod security_tests {
             .. ProptestConfig::default()
         })]
 
-        /// Property: calculate_delay() must never panic or overflow for any input
+        /// Property: `calculate_delay()` must never panic or overflow for any input
         #[test]
         fn test_calculate_delay_no_overflow(
             attempt in 0u32..1000u32,
@@ -1525,7 +1525,7 @@ mod security_tests {
             .. ProptestConfig::default()
         })]
 
-        /// Property: Rate limit delay with retry_after must never panic
+        /// Property: Rate limit delay with `retry_after` must never panic
         #[test]
         fn test_rate_limit_delay_with_retry_after(
             retry_after_seconds in 0u64..100_000u64,
@@ -1857,7 +1857,7 @@ mod security_tests {
             }
         }
 
-        /// Property: RateLimited error display handles retry_after safely
+        /// Property: `RateLimited` error display handles `retry_after` safely
         #[test]
         fn test_rate_limited_error_display_safe(
             retry_after in prop::option::of(0u64..10_000u64),

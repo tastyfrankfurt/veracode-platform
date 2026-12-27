@@ -1400,7 +1400,7 @@ mod tests {
             // Test 3: ensure_extension() - Path extension handling properties
             // ========================================================================
 
-            /// Property: ensure_extension should always add extension if missing
+            /// Property: `ensure_extension` should always add extension if missing
             #[test]
             fn prop_ensure_extension_adds_when_missing(
                 filename in "[a-z]{1,20}",
@@ -1429,7 +1429,7 @@ mod tests {
                 }
             }
 
-            /// Property: ensure_extension should preserve matching extension
+            /// Property: `ensure_extension` should preserve matching extension
             #[test]
             fn prop_ensure_extension_preserves_matching(
                 filename in "[a-z]{1,20}",
@@ -1461,7 +1461,7 @@ mod tests {
                 }
             }
 
-            /// Property: ensure_extension should handle paths with dots in stem
+            /// Property: `ensure_extension` should handle paths with dots in stem
             #[test]
             fn prop_ensure_extension_handles_dots_in_stem(
                 stem in "[a-z]{1,10}\\.[a-z]{1,10}",
@@ -1494,7 +1494,7 @@ mod tests {
             // Test 4: add_suffix_to_path() - Path manipulation properties
             // ========================================================================
 
-            /// Property: add_suffix_to_path should always include suffix in filename
+            /// Property: `add_suffix_to_path` should always include suffix in filename
             #[test]
             fn prop_add_suffix_includes_suffix(
                 filename in "[a-z]{1,20}",
@@ -1529,7 +1529,7 @@ mod tests {
                 }
             }
 
-            /// Property: add_suffix_to_path should handle empty paths gracefully
+            /// Property: `add_suffix_to_path` should handle empty paths gracefully
             #[test]
             fn prop_add_suffix_handles_empty_stem(
                 suffix in "[_-][a-z]{1,10}",

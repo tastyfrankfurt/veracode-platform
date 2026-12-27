@@ -572,8 +572,8 @@ mod proptest_tests {
             .. ProptestConfig::default()
         })]
 
-        /// Property: parse_config should handle arbitrary pattern strings without panicking
-        /// Security: Tests input validation and prevents DoS via malformed patterns
+        /// Property: `parse_config` should handle arbitrary pattern strings without panicking
+        /// Security: Tests input validation and prevents `DoS` via malformed patterns
         #[test]
         fn prop_parse_config_no_panic(
             pattern in "[a-zA-Z0-9*?.,_ -]{0,100}",
@@ -681,7 +681,7 @@ mod proptest_tests {
             prop_assert_eq!(matched_files.len(), file_count);
         }
 
-        /// Property: Recursive search respects max_depth limit
+        /// Property: Recursive search respects `max_depth` limit
         /// Security: Prevents stack overflow from deeply nested directories
         #[test]
         fn prop_max_depth_enforced(
@@ -782,7 +782,7 @@ mod proptest_tests {
             }
         }
 
-        /// Property: SearchConfig cloning preserves all fields
+        /// Property: `SearchConfig` cloning preserves all fields
         /// Security: Ensures configuration integrity
         #[test]
         fn prop_config_clone_preserves_state(

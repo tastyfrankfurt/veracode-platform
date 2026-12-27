@@ -1517,7 +1517,7 @@ mod proptests {
             prop_assert!(!is_valid_lifecycle_stage(&stage));
         }
 
-        /// Property: BuildStatus parsing must never panic on arbitrary input
+        /// Property: `BuildStatus` parsing must never panic on arbitrary input
         #[test]
         fn proptest_build_status_parsing_never_panics(
             status in arbitrary_status_string()
@@ -1541,7 +1541,7 @@ mod proptests {
                         matches!(result, BuildStatus::Cancelled));
         }
 
-        /// Property: BuildStatus roundtrip (from_string -> to_str) must be consistent for known statuses
+        /// Property: `BuildStatus` roundtrip (`from_string` -> `to_str`) must be consistent for known statuses
         #[test]
         fn proptest_build_status_roundtrip_consistency(
             status in prop::sample::select(vec![
@@ -1719,7 +1719,7 @@ mod api_request_fuzzing_proptests {
             .. ProptestConfig::default()
         })]
 
-        /// Property: CreateBuildRequest construction never panics with malicious inputs
+        /// Property: `CreateBuildRequest` construction never panics with malicious inputs
         #[test]
         fn proptest_create_build_request_malicious_input_safety(
             app_id in malicious_app_id_strategy(),
@@ -1741,7 +1741,7 @@ mod api_request_fuzzing_proptests {
             prop_assert_eq!(request.launch_date, Some(launch_date));
         }
 
-        /// Property: UpdateBuildRequest construction never panics with malicious inputs
+        /// Property: `UpdateBuildRequest` construction never panics with malicious inputs
         #[test]
         fn proptest_update_build_request_malicious_input_safety(
             app_id in malicious_app_id_strategy(),
@@ -1762,7 +1762,7 @@ mod api_request_fuzzing_proptests {
             prop_assert_eq!(request.version, Some(version));
         }
 
-        /// Property: DeleteBuildRequest construction never panics with malicious inputs
+        /// Property: `DeleteBuildRequest` construction never panics with malicious inputs
         #[test]
         fn proptest_delete_build_request_malicious_input_safety(
             app_id in malicious_app_id_strategy(),
@@ -1836,7 +1836,7 @@ mod api_request_fuzzing_proptests {
             prop_assert_eq!(build.attributes.get(&key), Some(&value));
         }
 
-        /// Property: BuildError display never panics with malicious messages
+        /// Property: `BuildError` display never panics with malicious messages
         #[test]
         fn proptest_build_error_display_safety(
             msg in malicious_app_id_strategy()
@@ -1856,7 +1856,7 @@ mod api_request_fuzzing_proptests {
             }
         }
 
-        /// Property: BuildStatus Unknown variant handles arbitrary strings safely
+        /// Property: `BuildStatus` Unknown variant handles arbitrary strings safely
         #[test]
         fn proptest_build_status_unknown_variant_safety(
             arbitrary_status in malicious_app_id_strategy()
@@ -1980,7 +1980,7 @@ mod xml_parsing_proptests {
         }
 
         /// Property: Valid minimal XML must parse successfully
-        /// Note: Uses opening/closing tags because parser doesn't handle self-closing <build/> in Event::Empty
+        /// Note: Uses opening/closing tags because parser doesn't handle self-closing <build/> in `Event::Empty`
         #[test]
         fn proptest_minimal_valid_xml_parsing(
             build_id in "[0-9]{1,10}",
@@ -2085,7 +2085,7 @@ mod deletion_safety_proptests {
             }
         }
 
-        /// Property: Policy level 2 must never delete ResultsReady (critical invariant)
+        /// Property: Policy level 2 must never delete `ResultsReady` (critical invariant)
         #[test]
         fn proptest_policy_2_never_deletes_results_ready(
             _dummy in 0u8..1 // Dummy parameter for proptest macro
@@ -2113,7 +2113,7 @@ mod deletion_safety_proptests {
             prop_assert!(!status.is_safe_to_delete(1));
         }
 
-        /// Property: ScanInProcess must never be deletable under policy 1 (data integrity)
+        /// Property: `ScanInProcess` must never be deletable under policy 1 (data integrity)
         #[test]
         fn proptest_scan_in_process_not_deletable_policy_1(
             _dummy in 0u8..1
@@ -2121,7 +2121,7 @@ mod deletion_safety_proptests {
             prop_assert!(!BuildStatus::ScanInProcess.is_safe_to_delete(1));
         }
 
-        /// Property: PreScanSuccess must never be deletable under policy 1 (data preservation)
+        /// Property: `PreScanSuccess` must never be deletable under policy 1 (data preservation)
         #[test]
         fn proptest_prescan_success_not_deletable_policy_1(
             _dummy in 0u8..1

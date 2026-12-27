@@ -1400,7 +1400,7 @@ mod tests {
         // WorkflowConfig Security Tests
         // ========================================================================
 
-        /// Property: Valid names are accepted in WorkflowConfig
+        /// Property: Valid names are accepted in `WorkflowConfig`
         #[test]
         fn prop_workflow_config_accepts_valid_names(
             app_name in valid_name_strategy(),
@@ -1650,7 +1650,7 @@ mod tests {
             prop_assert_eq!(config.file_paths.len(), count);
         }
 
-        /// Property: All BusinessCriticality values are valid
+        /// Property: All `BusinessCriticality` values are valid
         #[test]
         fn prop_workflow_config_all_criticality_levels(
             level in 0..5u8

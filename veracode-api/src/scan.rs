@@ -2475,7 +2475,7 @@ mod tests {
                 .. ProptestConfig::default()
             })]
 
-            /// Property: validate_filename must reject all path traversal attempts
+            /// Property: `validate_filename` must reject all path traversal attempts
             #[test]
             fn prop_validate_filename_rejects_path_traversal(
                 filename in malicious_filename_strategy()
@@ -2485,7 +2485,7 @@ mod tests {
                 prop_assert!(result.is_err(), "Should reject malicious filename: {}", filename);
             }
 
-            /// Property: validate_filename accepts valid filenames
+            /// Property: `validate_filename` accepts valid filenames
             #[test]
             fn prop_validate_filename_accepts_valid(
                 filename in valid_filename_strategy()
@@ -2562,14 +2562,14 @@ mod tests {
                 .. ProptestConfig::default()
             })]
 
-            /// Property: attr_to_string handles all valid UTF-8
+            /// Property: `attr_to_string` handles all valid UTF-8
             #[test]
             fn prop_attr_to_string_valid_utf8(s in ".*") {
                 let result = attr_to_string(&s);
                 prop_assert_eq!(&result, &s, "attr_to_string should preserve valid UTF-8");
             }
 
-            /// Property: attr_to_string handles invalid UTF-8 gracefully
+            /// Property: `attr_to_string` handles invalid UTF-8 gracefully
             #[test]
             fn prop_attr_to_string_invalid_utf8(bytes in prop::collection::vec(any::<u8>(), 0..100)) {
                 // quick-xml now performs the lossy UTF-8 decoding itself before attr_to_string
@@ -2596,7 +2596,7 @@ mod tests {
                 }
             }
 
-            /// Property: UploadProgress percentage calculation is consistent
+            /// Property: `UploadProgress` percentage calculation is consistent
             #[test]
             fn prop_upload_progress_percentage(
                 bytes_uploaded in 0u64..1_000_000u64,
@@ -2619,7 +2619,7 @@ mod tests {
                 }
             }
 
-            /// Property: app_id and sandbox_id never contain path separators
+            /// Property: `app_id` and `sandbox_id` never contain path separators
             #[test]
             fn prop_request_ids_no_path_separators(
                 app_id in "[a-zA-Z0-9-]{1,50}",

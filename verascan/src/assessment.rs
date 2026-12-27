@@ -459,7 +459,7 @@ impl AssessmentSubmitter {
                         Cow::Owned(sandbox.guid),
                         sandbox
                             .id
-                            .map_or_else(|| Cow::Borrowed(""), |id| Cow::Owned(id.to_string())),
+                            .map_or(Cow::Borrowed(""), |id| Cow::Owned(id.to_string())),
                         Cow::Owned(sandbox.name),
                     );
 
