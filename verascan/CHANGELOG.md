@@ -5,6 +5,20 @@ All notable changes to verascan will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.12] - 2026-12-27
+
+### Fixed
+- **Jobs kept polling until `--timeout` when another job deleted or replaced the scan**: `assessment` and `monitor` now exit 1 after 3 consecutive failed prescan/scan status checks, with a message to check that the scan still exists
+- **Jobs waited until `--timeout` when the XML API never published results**: once the scan has finished, `verascan` waits at most 10 minutes for a policy result from `getbuildinfo.do`, then exits 1 and identifies the Veracode XML API bug
+- **Passing scans with no findings could fail with "Failed to retrieve policy status"**: incomplete summary reports are now accepted, and unreadable ones fall back to the XML API (via `veracode-platform` 0.7.18)
+- **`export` failed for passing scans with no findings**: server errors on the summary report are retried, and zero findings are accepted when either the Findings API or the summary report positively confirms them
+- **`export` could write a clean report when the Findings API returned an empty response** although the summary report listed flaws: it now exits 1
+- **`--force-buildinfo-api` checked the latest build instead of the submitted one** while waiting for policy evaluation, so it could read another job's result
+
+### Changed
+- Policy result wait during export raised from 5 to 10 minutes
+  - **Modified Files**: `src/assessment.rs`, `src/scan.rs`, `src/export.rs`, `Cargo.toml`
+
 ## [0.7.11] - 2026-10-15
 
 ### Fixed

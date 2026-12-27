@@ -6,7 +6,7 @@
 
 use chrono::{DateTime, Utc};
 #[allow(unused_imports)] // debug is used in tests
-use log::{debug, error, info};
+use log::{debug, error, info, warn};
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use serde::{Deserialize, Serialize};
@@ -1570,6 +1570,13 @@ impl ScanApi {
             });
         }
 
+        // The API returns HTTP 200 with an <error> body when the build no longer
+        // exists (e.g. after a failed verification); retrying cannot recover it.
+        if xml.contains("<error>") && xml.contains("Could not find specified build") {
+            error!("Prescan results request failed: {xml}");
+            return Err(ScanError::BuildNotFound);
+        }
+
         let mut reader = Reader::from_str(xml);
         reader.config_mut().trim_text(true);
 
@@ -1622,6 +1629,8 @@ impl ScanApi {
 
         // Determine prescan status based on the parsed results
         let status = if !has_prescan_results {
+            let snippet: String = xml.chars().take(500).collect();
+            warn!("Prescan response had no <prescanresults> element: {snippet}");
             "Unknown".to_string()
         } else if modules.is_empty() {
             // No modules found - this could indicate prescan failed or is still processing
@@ -1738,12 +1747,27 @@ impl ScanApi {
         Ok(files)
     }
 
+    /// Return the text of the first `<error>` element, if the response has one.
+    fn extract_xml_error(xml: &str) -> Option<String> {
+        let (_, rest) = xml.split_once("<error>")?;
+        let message = rest.split_once("</error>").map_or(rest, |(text, _)| text);
+        Some(message.trim().chars().take(500).collect())
+    }
+
     fn parse_build_info(
         &self,
         xml: &str,
         app_id: &str,
         sandbox_id: Option<&str>,
     ) -> Result<ScanInfo, ScanError> {
+        // The API returns HTTP 200 with an <error> body, e.g. when the build was deleted.
+        if let Some(message) = Self::extract_xml_error(xml) {
+            if message.contains("Could not find") && message.contains("build") {
+                return Err(ScanError::BuildNotFound);
+            }
+            return Err(ScanError::Api(VeracodeError::InvalidResponse(message)));
+        }
+
         let mut reader = Reader::from_str(xml);
         reader.config_mut().trim_text(true);
 

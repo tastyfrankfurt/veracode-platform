@@ -204,6 +204,70 @@ pub fn is_auth_error(error: &AssessmentError) -> bool {
 
 impl std::error::Error for AssessmentError {}
 
+/// Consecutive failed status checks tolerated before a scan is abandoned.
+const MAX_CONSECUTIVE_STATUS_FAILURES: u32 = 3;
+
+/// How long to wait for the XML API (getbuildinfo.do) to publish a policy result
+/// once the scan itself has finished.
+const XML_RESULTS_TIMEOUT_SECS: u64 = if cfg!(test) { 30 } else { 600 };
+
+/// Prescan poll interval: the Java wrapper uses 30 seconds. Shortened in unit tests.
+const PRESCAN_POLL_SECS: u32 = if cfg!(test) { 1 } else { 30 };
+
+/// Scan poll interval: the Java wrapper uses 60 seconds. Shortened in unit tests.
+const SCAN_POLL_SECS: u32 = if cfg!(test) { 1 } else { 60 };
+
+/// Counts consecutive failures to read a prescan/scan status.
+///
+/// A scan deleted or replaced by another job never reports a usable status again,
+/// so polling must stop instead of running until the overall timeout.
+#[derive(Debug, Default)]
+struct StatusFailureTracker {
+    consecutive: u32,
+}
+
+impl StatusFailureTracker {
+    /// Record a successful status check.
+    fn reset(&mut self) {
+        self.consecutive = 0;
+    }
+
+    /// Record a failed status check, returning an error once the limit is reached.
+    fn record(
+        &mut self,
+        phase: &str,
+        app_id: &str,
+        build_id: &BuildId,
+        reason: &str,
+    ) -> Result<(), AssessmentError> {
+        self.consecutive = self.consecutive.saturating_add(1);
+        warn!(
+            "⚠️  Unable to get {phase} status ({}/{MAX_CONSECUTIVE_STATUS_FAILURES}): {reason}",
+            self.consecutive
+        );
+        if self.consecutive >= MAX_CONSECUTIVE_STATUS_FAILURES {
+            return Err(AssessmentError::ScanError(format!(
+                "Unable to get {phase} status for build {} (application {app_id}) after {} consecutive attempts: {reason}. \
+                 Check that the job/scan still exists and that another job has not deleted or replaced this scan",
+                build_id.id(),
+                self.consecutive
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// Error for a finished scan whose policy result never appears in the XML API.
+fn xml_results_unavailable_error(waited_secs: u64) -> AssessmentError {
+    AssessmentError::ScanError(format!(
+        "Results still unavailable from the Veracode XML API (getbuildinfo.do) after {} minutes. \
+         The scan finished, but the policy status is still 'Not Assessed' or 'Calculating...'. \
+         This is a known Veracode XML API bug that Veracode has declined to fix, not a verascan failure. \
+         Check the results in the Veracode platform, or rerun without --force-buildinfo-api / VERASCAN_FORCE_BUILDINFO_API if set",
+        waited_secs / 60
+    ))
+}
+
 impl From<veracode_platform::VeracodeError> for AssessmentError {
     fn from(err: veracode_platform::VeracodeError) -> Self {
         AssessmentError::VeracodeError(err)
@@ -1130,7 +1194,7 @@ impl AssessmentSubmitter {
 
         if force_buildinfo {
             info!("🔄 XML API mode detected - adding policy evaluation phase");
-            self.monitor_policy_evaluation(app_id.for_xml_api(), sandbox_id, deadline)
+            self.monitor_policy_evaluation(app_id.for_xml_api(), build_id, sandbox_id, deadline)
                 .await?;
         } else {
             info!("📊 Summary report mode - policy evaluation handled during export");
@@ -1188,9 +1252,10 @@ impl AssessmentSubmitter {
 
         let scan_api = self.client.scan_api()?;
         let timeout_minutes = self.config.timeout;
-        let poll_interval = 30; // Poll every 30 seconds
+        let poll_interval = PRESCAN_POLL_SECS;
         let max_polls = timeout_minutes.saturating_mul(60) / poll_interval;
 
+        let mut status_failures = StatusFailureTracker::default();
         for poll_count in 1..=max_polls {
             info!("🔄 Prescan poll attempt {poll_count}/{max_polls}");
 
@@ -1204,6 +1269,19 @@ impl AssessmentSubmitter {
                 .await
             {
                 Ok(prescan_results) => {
+                    if prescan_results.status == "Unknown" {
+                        status_failures.record(
+                            "prescan",
+                            app_id,
+                            build_id,
+                            "response contained no status",
+                        )?;
+                        tokio::time::sleep(tokio::time::Duration::from_secs(poll_interval.into()))
+                            .await;
+                        continue;
+                    }
+                    status_failures.reset();
+
                     {
                         info!(
                             "🔍 Debug: Prescan status received: {}",
@@ -1218,7 +1296,6 @@ impl AssessmentSubmitter {
                         return Ok(());
                     } else if prescan_results.status.contains("Failed")
                         || prescan_results.status.contains("Cancelled")
-                        || prescan_results.status.contains("Unknown")
                     {
                         return Err(AssessmentError::ScanError(format!(
                             "Prescan failed with status: {}",
@@ -1234,7 +1311,13 @@ impl AssessmentSubmitter {
                 }
                 Err(e) => {
                     {
-                        info!("⚠️  Error getting prescan status: {e}, retrying...");
+                        if matches!(e, veracode_platform::scan::ScanError::BuildNotFound) {
+                            return Err(AssessmentError::ScanError(format!(
+                                "Build {} not found for application {app_id} (verification may have failed in the Veracode platform)",
+                                build_id.id()
+                            )));
+                        }
+                        status_failures.record("prescan", app_id, build_id, &e.to_string())?;
                     }
                     tokio::time::sleep(tokio::time::Duration::from_secs(poll_interval.into()))
                         .await;
@@ -1263,9 +1346,10 @@ impl AssessmentSubmitter {
 
         let scan_api = self.client.scan_api()?;
         let timeout_minutes = self.config.timeout;
-        let poll_interval = 60; // Poll every 60 seconds for main scan (longer than prescan)
+        let poll_interval = SCAN_POLL_SECS;
         let max_polls = timeout_minutes.saturating_mul(60) / poll_interval;
 
+        let mut status_failures = StatusFailureTracker::default();
         for poll_count in 1..=max_polls {
             info!("🔄 Scan poll attempt {poll_count}/{max_polls}");
 
@@ -1280,6 +1364,19 @@ impl AssessmentSubmitter {
                 .await
             {
                 Ok(build_info) => {
+                    if build_info.status == "Unknown" {
+                        status_failures.record(
+                            "scan",
+                            app_id,
+                            build_id,
+                            "response contained no status",
+                        )?;
+                        tokio::time::sleep(tokio::time::Duration::from_secs(poll_interval.into()))
+                            .await;
+                        continue;
+                    }
+                    status_failures.reset();
+
                     let status = &build_info.status;
 
                     {
@@ -1311,8 +1408,7 @@ impl AssessmentSubmitter {
                         status
                             if status.contains("Failed")
                                 || status.contains("Error")
-                                || status.contains("Cancelled")
-                                || status.contains("Unknown") =>
+                                || status.contains("Cancelled") =>
                         {
                             return Err(AssessmentError::ScanError(format!(
                                 "Scan failed with status: {status}"
@@ -1332,9 +1428,7 @@ impl AssessmentSubmitter {
                     }
                 }
                 Err(e) => {
-                    {
-                        info!("⚠️  Error getting scan status: {e}, retrying...");
-                    }
+                    status_failures.record("scan", app_id, build_id, &e.to_string())?;
                     tokio::time::sleep(tokio::time::Duration::from_secs(poll_interval.into()))
                         .await;
                 }
@@ -1411,7 +1505,7 @@ impl AssessmentSubmitter {
 
         let scan_api = self.client.scan_api()?;
         let timeout_minutes = self.config.timeout;
-        let poll_interval = 30u32; // Java uses 30-second intervals for prescan
+        let poll_interval = PRESCAN_POLL_SECS;
         let remaining_secs = deadline
             .saturating_duration_since(std::time::Instant::now())
             .as_secs();
@@ -1419,6 +1513,10 @@ impl AssessmentSubmitter {
             .checked_div(u64::from(poll_interval))
             .and_then(|v| u32::try_from(v).ok())
             .unwrap_or(u32::MAX);
+
+        // "Unknown" means the response had no <prescanresults> element (empty,
+        // throttled or transitional body), so it counts as a failed status check.
+        let mut status_failures = StatusFailureTracker::default();
 
         for poll_count in 1..=max_polls {
             info!("🔄 Prescan poll attempt {poll_count}/{max_polls}");
@@ -1435,13 +1533,26 @@ impl AssessmentSubmitter {
                 Ok(prescan_results) => {
                     info!("📊 Prescan status: {}", prescan_results.status);
 
+                    if prescan_results.status == "Unknown" {
+                        status_failures.record(
+                            "prescan",
+                            app_id,
+                            build_id,
+                            "response contained no status",
+                        )?;
+                        tokio::time::sleep(tokio::time::Duration::from_secs(poll_interval.into()))
+                            .await;
+                        continue;
+                    }
+                    status_failures.reset();
+
                     match prescan_results.status.as_str() {
                         "Pre-Scan Success" => {
                             info!("✅ Prescan completed successfully");
                             return Ok(());
                         }
                         "Pre-Scan Failed" | "Pre-Scan Cancelled" | "Prescan Failed"
-                        | "Prescan Cancelled" | "Unknown" => {
+                        | "Prescan Cancelled" => {
                             return Err(AssessmentError::ScanError(format!(
                                 "Prescan failed with status: {}",
                                 prescan_results.status
@@ -1467,7 +1578,13 @@ impl AssessmentSubmitter {
                             "Authentication error during prescan monitoring: {e}"
                         )));
                     }
-                    info!("⚠️  Error getting prescan status: {e}, retrying...");
+                    if matches!(e, veracode_platform::scan::ScanError::BuildNotFound) {
+                        return Err(AssessmentError::ScanError(format!(
+                            "Build {} not found for application {app_id} (verification may have failed in the Veracode platform)",
+                            build_id.id()
+                        )));
+                    }
+                    status_failures.record("prescan", app_id, build_id, &e.to_string())?;
                     tokio::time::sleep(tokio::time::Duration::from_secs(poll_interval.into()))
                         .await;
                 }
@@ -1499,7 +1616,7 @@ impl AssessmentSubmitter {
 
         let scan_api = self.client.scan_api()?;
         let timeout_minutes = self.config.timeout;
-        let poll_interval = 60u32; // Java uses 60-second intervals for build monitoring
+        let poll_interval = SCAN_POLL_SECS;
         let remaining_secs = deadline
             .saturating_duration_since(std::time::Instant::now())
             .as_secs();
@@ -1508,6 +1625,7 @@ impl AssessmentSubmitter {
             .and_then(|v| u32::try_from(v).ok())
             .unwrap_or(u32::MAX);
 
+        let mut status_failures = StatusFailureTracker::default();
         for poll_count in 1..=max_polls {
             info!("🔄 Build status poll attempt {poll_count}/{max_polls}");
 
@@ -1521,6 +1639,19 @@ impl AssessmentSubmitter {
                 .await
             {
                 Ok(build_info) => {
+                    if build_info.status == "Unknown" {
+                        status_failures.record(
+                            "scan",
+                            app_id,
+                            build_id,
+                            "response contained no status",
+                        )?;
+                        tokio::time::sleep(tokio::time::Duration::from_secs(poll_interval.into()))
+                            .await;
+                        continue;
+                    }
+                    status_failures.reset();
+
                     {
                         info!("📊 Build status: {}", build_info.status);
                         if let Some(progress) = build_info.scan_progress_percentage {
@@ -1549,8 +1680,7 @@ impl AssessmentSubmitter {
                         status
                             if status.contains("Failed")
                                 || status.contains("Error")
-                                || status.contains("Cancelled")
-                                || status.contains("Unknown") =>
+                                || status.contains("Cancelled") =>
                         {
                             return Err(AssessmentError::ScanError(format!(
                                 "Scan failed with status: {status}"
@@ -1581,7 +1711,7 @@ impl AssessmentSubmitter {
                             "Authentication error during build monitoring: {e}"
                         )));
                     }
-                    info!("⚠️  Error getting build status: {e}, retrying...");
+                    status_failures.record("scan", app_id, build_id, &e.to_string())?;
                     tokio::time::sleep(tokio::time::Duration::from_secs(poll_interval.into()))
                         .await;
                 }
@@ -1609,6 +1739,7 @@ impl AssessmentSubmitter {
     async fn monitor_policy_evaluation(
         &self,
         app_id: &str,
+        build_id: &BuildId,
         sandbox_id: Option<&SandboxId>,
         deadline: std::time::Instant,
     ) -> Result<(), AssessmentError> {
@@ -1622,7 +1753,11 @@ impl AssessmentSubmitter {
         let remaining_secs = deadline
             .saturating_duration_since(std::time::Instant::now())
             .as_secs();
+        // The scan has already finished here, so a result that is still missing after
+        // XML_RESULTS_TIMEOUT_SECS is not going to appear.
+        let results_timeout_reached_first = remaining_secs >= XML_RESULTS_TIMEOUT_SECS;
         let max_retries = remaining_secs
+            .min(XML_RESULTS_TIMEOUT_SECS)
             .checked_div(u64::from(poll_interval))
             .and_then(|v| u32::try_from(v).ok())
             .unwrap_or(u32::MAX);
@@ -1635,7 +1770,7 @@ impl AssessmentSubmitter {
         match policy_api
             .evaluate_policy_compliance_via_buildinfo_with_retry(
                 app_id,
-                None, // build_id - None means check latest build
+                Some(build_id.id()), // never the latest build: it may belong to another job
                 sandbox_legacy_id,
                 max_retries,
                 poll_interval.into(),
@@ -1660,6 +1795,9 @@ impl AssessmentSubmitter {
                     )));
                 }
                 if matches!(e, veracode_platform::policy::PolicyError::Timeout) {
+                    if results_timeout_reached_first {
+                        return Err(xml_results_unavailable_error(XML_RESULTS_TIMEOUT_SECS));
+                    }
                     let msg = format!(
                         "Policy evaluation phase timed out after {timeout_minutes} minutes"
                     );
@@ -1728,6 +1866,13 @@ impl AssessmentSubmitter {
             }
             Err(e) => {
                 error!("❌ Failed to get policy status: {e}");
+                // Only the XML API path reports a timeout
+                if matches!(e, veracode_platform::policy::PolicyError::Timeout) {
+                    return Err(xml_results_unavailable_error(
+                        u64::from(self.config.policy_wait_max_retries)
+                            .saturating_mul(self.config.policy_wait_retry_delay_seconds),
+                    ));
+                }
                 if self.config.break_build {
                     error!("   Break build evaluation will be skipped due to error");
                 }
@@ -2246,6 +2391,185 @@ mod tests {
         assert_eq!(sandbox_id.for_rest_api(), "sandbox-guid-123");
 
         mock_server.verify().await;
+    }
+
+    // ========================================================================
+    // Monitoring and export: lost scans, missing XML results, zero findings
+    // ========================================================================
+
+    const PRESCAN_PATH: &str = "/api/5.0/getprescanresults.do";
+    const BUILDINFO_PATH: &str = "/api/5.0/getbuildinfo.do";
+    const SUMMARY_PATH: &str =
+        "/appsec/v2/applications/12345678-1234-1234-1234-123456789abc/summary_report";
+
+    fn ok_body(body: &str) -> ResponseTemplate {
+        ResponseTemplate::new(200).set_body_string(body)
+    }
+
+    fn buildinfo(status: &str, policy: &str) -> ResponseTemplate {
+        ok_body(&format!(
+            r#"<buildinfo build_id="99"><build build_id="99" policy_compliance_status="{policy}"><analysis_unit analysis_type="Static" status="{status}"/></build></buildinfo>"#
+        ))
+    }
+
+    async fn mount(server: &MockServer, at: &str, responses: Vec<ResponseTemplate>, calls: u64) {
+        Mock::given(method("GET"))
+            .and(path(at))
+            .respond_with(SequencedResponder {
+                responses,
+                call: std::sync::atomic::AtomicUsize::new(0),
+            })
+            .expect(calls)
+            .mount(server)
+            .await;
+    }
+
+    fn policy_submitter(server: &MockServer, export_to: &str) -> AssessmentSubmitter {
+        AssessmentSubmitter::new(
+            test_veracode_config(server.uri()),
+            AssessmentScanConfig {
+                scan_type: ScanType::Policy,
+                break_build: true,
+                export_results_path: export_to.to_string(),
+                policy_wait_max_retries: 1,
+                soft_timeout: true,
+                ..Default::default()
+            },
+        )
+        .expect("client should construct")
+    }
+
+    fn deadline() -> std::time::Instant {
+        std::time::Instant::now()
+            .checked_add(std::time::Duration::from_secs(3600))
+            .expect("deadline")
+    }
+
+    fn test_app() -> ApplicationId {
+        ApplicationId::new("12345678-1234-1234-1234-123456789abc", "7")
+    }
+
+    #[tokio::test]
+    async fn test_prescan_stops_after_three_unusable_responses() {
+        let server = MockServer::start().await;
+        // HTTP failures and status-less bodies share one counter
+        let responses = vec![ResponseTemplate::new(503), ok_body(""), ok_body("")];
+        mount(&server, PRESCAN_PATH, responses, 3).await;
+
+        let err = policy_submitter(&server, "unused")
+            .monitor_prescan_phase("7", &BuildId::new("99"), None, deadline())
+            .await
+            .expect_err("must give up");
+        assert!(matches!(err, AssessmentError::ScanError(_)));
+        let msg = err.to_string();
+        assert!(msg.contains("Unable to get prescan status"), "{msg}");
+        assert!(msg.contains("another job"), "{msg}");
+    }
+
+    #[tokio::test]
+    async fn test_scan_stops_when_build_deleted_mid_scan() {
+        let server = MockServer::start().await;
+        let gone = ok_body("<error>Could not find a build for application=7</error>");
+        let responses = vec![buildinfo("Scan In Process", "Not Assessed"), gone];
+        mount(&server, BUILDINFO_PATH, responses, 4).await;
+
+        let err = policy_submitter(&server, "unused")
+            .monitor_build_phase("7", &BuildId::new("99"), None, deadline())
+            .await
+            .expect_err("must give up");
+        let msg = err.to_string();
+        assert!(msg.contains("Unable to get scan status"), "{msg}");
+        assert!(msg.contains("Build not found"), "{msg}");
+    }
+
+    #[tokio::test]
+    async fn test_scan_failure_count_resets_on_success() {
+        let server = MockServer::start().await;
+        let bad = || ResponseTemplate::new(503);
+        let responses = vec![
+            bad(),
+            bad(),
+            buildinfo("Scan In Process", "Not Assessed"),
+            bad(),
+            bad(),
+            buildinfo("Results Ready", "Pass"),
+        ];
+        mount(&server, BUILDINFO_PATH, responses, 6).await;
+
+        policy_submitter(&server, "unused")
+            .monitor_build_phase("7", &BuildId::new("99"), None, deadline())
+            .await
+            .expect("non-consecutive failures must not abort the scan");
+    }
+
+    #[tokio::test]
+    async fn test_missing_xml_results_reports_veracode_bug() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path(BUILDINFO_PATH))
+            .and(wiremock::matchers::query_param("build_id", "99"))
+            .respond_with(buildinfo("Results Ready", "Calculating..."))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let err = policy_submitter(&server, "unused")
+            .monitor_policy_evaluation("7", &BuildId::new("99"), None, deadline())
+            .await
+            .expect_err("must give up");
+        // Not ScanStillInProgress: retrying the CI job would not help
+        assert!(matches!(err, AssessmentError::ScanError(_)));
+        assert!(err.to_string().contains("known Veracode XML API bug"));
+        assert!(
+            xml_results_unavailable_error(600)
+                .to_string()
+                .contains("after 10 minutes")
+        );
+    }
+
+    /// Runs the export for a passing scan and returns the exported JSON.
+    async fn export_passing(summary_body: &str, buildinfo_calls: u64) -> serde_json::Value {
+        let server = MockServer::start().await;
+        mount(&server, SUMMARY_PATH, vec![ok_body(summary_body)], 1).await;
+        let xml = vec![buildinfo("Results Ready", "Pass")];
+        mount(&server, BUILDINFO_PATH, xml, buildinfo_calls).await;
+
+        let dir = crate::test_utils::TempDir::new().expect("temp dir");
+        let out = dir.path().join("results.json");
+        policy_submitter(&server, out.to_str().expect("utf-8 path"))
+            .export_scan_results(&test_app(), &BuildId::new("99"), None)
+            .await
+            .expect("a passing scan without findings must succeed");
+        serde_json::from_str(&std::fs::read_to_string(&out).expect("export written"))
+            .expect("valid JSON")
+    }
+
+    #[tokio::test]
+    async fn test_zero_findings_summary_report_passes() {
+        let json = export_passing(
+            r#"{"app_id":7,"app_name":"a","build_id":99,"policy_compliance_status":"Pass",
+                "static-analysis":{"score":100,"rating":"A"},
+                "flaw-status":{"total":0,"open":null},
+                "severity":[{"level":5},{"level":4,"category":null}]}"#,
+            0,
+        )
+        .await;
+        assert_eq!(
+            json.pointer("/summary_report/static-analysis/score"),
+            Some(&serde_json::json!(100))
+        );
+    }
+
+    #[tokio::test]
+    async fn test_unreadable_summary_report_falls_back_to_xml() {
+        // Empty body, and a report without a verdict: neither may pass or fail by itself
+        for body in ["", r#"{"app_id":7,"app_name":"a","build_id":99}"#] {
+            let json = export_passing(body, 1).await;
+            assert_eq!(
+                json.pointer("/build_info/policy_compliance_status"),
+                Some(&serde_json::json!("Pass"))
+            );
+        }
     }
 }
 

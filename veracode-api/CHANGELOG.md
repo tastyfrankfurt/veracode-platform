@@ -5,6 +5,20 @@ All notable changes to the veracode-platform crate will be documented in this fi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.18] - 2026-12-27
+
+### Fixed
+- **Summary report failed to parse when count, category or policy detail fields were missing or `null`**: these now default to empty/zero. `policy_compliance_status` is still required, so a missing verdict is never treated as a pass
+- **`get_policy_status_with_fallback` failed on an empty or unreadable summary report**: it now falls back to `getbuildinfo.do`
+- **`ScanApi::get_build_info` ignored `<error>` responses** and reported status `Unknown`: a missing build now returns `ScanError::BuildNotFound`, other errors return the API's message
+- **`ScanApi::get_prescan_results`** now returns `ScanError::BuildNotFound` when the build no longer exists
+- **Findings responses with `null` or missing `_embedded`/`_links`** now parse as zero findings when `page` is present
+- **Findings pages that claim results but contain none**, and empty bodies partway through pagination, now return an error instead of a short or empty list
+
+### Added
+- `FindingsApi::collect_findings`, which also reports whether the API positively confirmed the result
+  - **Modified Files**: `src/policy.rs`, `src/scan.rs`, `src/findings.rs`, `Cargo.toml`
+
 ## [0.7.17] - 2026-10-15
 
 ### Fixed

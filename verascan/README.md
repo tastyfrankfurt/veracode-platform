@@ -205,7 +205,7 @@ Exit codes from `monitor`:
 - `0` — scan complete, policy passed (or `--break` not set)
 - `4` — scan complete, policy Did Not Pass (with `--break`)
 - `75` — scan still in progress after `--timeout`; safe to retry the CI job
-- `1` — unrecoverable error (app not found, API failure, etc.)
+- `1` — unrecoverable error (app not found, API failure, 3 consecutive failed status checks because the scan was deleted or replaced, or no XML API results 10 minutes after the scan finished)
 
 ### Export from Completed Scans
 

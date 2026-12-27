@@ -353,24 +353,32 @@ pub struct SummaryReport {
     /// Policy compliance status (e.g., "Did Not Pass", "Passed", "Conditional Pass")
     pub policy_compliance_status: String,
     /// Policy name
+    #[serde(default, deserialize_with = "null_as_default")]
     pub policy_name: String,
     /// Policy version
+    #[serde(default, deserialize_with = "null_as_default")]
     pub policy_version: u32,
     /// Whether the policy rules status passed
+    #[serde(default, deserialize_with = "null_as_default")]
     pub policy_rules_status: String,
     /// Whether grace period expired
+    #[serde(default, deserialize_with = "null_as_default")]
     pub grace_period_expired: bool,
     /// Whether scan is overdue
+    #[serde(default, deserialize_with = "null_as_default")]
     pub scan_overdue: String,
     /// Whether this is the latest build
+    #[serde(default, deserialize_with = "null_as_default")]
     pub is_latest_build: bool,
     /// Sandbox name (optional)
     pub sandbox_name: Option<String>,
     /// Sandbox ID (optional)
     pub sandbox_id: Option<u64>,
     /// Generation date
+    #[serde(default, deserialize_with = "null_as_default")]
     pub generation_date: String,
     /// Last update time
+    #[serde(default, deserialize_with = "null_as_default")]
     pub last_update_time: String,
     /// Static analysis summary
     #[serde(rename = "static-analysis")]
@@ -382,6 +390,17 @@ pub struct SummaryReport {
     pub software_composition_analysis: Option<ScaSummary>,
     /// Severity breakdown
     pub severity: Option<Vec<SeverityLevel>>,
+}
+
+/// Deserialize a missing or `null` value as the type's default.
+///
+/// Scans without findings can omit or null out the count and category fields.
+pub(crate) fn null_as_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 /// Static analysis summary from summary report
@@ -409,16 +428,22 @@ pub struct StaticAnalysisSummary {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FlawStatusSummary {
     /// New flaws
+    #[serde(default, deserialize_with = "null_as_default")]
     pub new: u32,
     /// Reopened flaws
+    #[serde(default, deserialize_with = "null_as_default")]
     pub reopen: u32,
     /// Open flaws
+    #[serde(default, deserialize_with = "null_as_default")]
     pub open: u32,
     /// Fixed flaws
+    #[serde(default, deserialize_with = "null_as_default")]
     pub fixed: u32,
     /// Total flaws
+    #[serde(default, deserialize_with = "null_as_default")]
     pub total: u32,
     /// Not mitigated flaws
+    #[serde(default, deserialize_with = "null_as_default")]
     pub not_mitigated: u32,
 }
 
@@ -426,10 +451,13 @@ pub struct FlawStatusSummary {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScaSummary {
     /// Third party components count
+    #[serde(default, deserialize_with = "null_as_default")]
     pub third_party_components: u32,
     /// Whether violates policy
+    #[serde(default, deserialize_with = "null_as_default")]
     pub violate_policy: bool,
     /// Components that violated policy
+    #[serde(default, deserialize_with = "null_as_default")]
     pub components_violated_policy: u32,
 }
 
@@ -439,6 +467,7 @@ pub struct SeverityLevel {
     /// Severity level (0-5)
     pub level: u32,
     /// Categories for this severity level
+    #[serde(default, deserialize_with = "null_as_default")]
     pub category: Vec<CategorySummary>,
 }
 
@@ -1055,9 +1084,15 @@ impl<'a> PolicyApi<'a> {
 
         let status = response.status().as_u16();
         match status {
-            200 => {
-                let summary_report: SummaryReport = response.json().await?;
-                Ok(summary_report)
+            200 | 204 => {
+                let body = response.text().await?;
+                serde_json::from_str(&body).map_err(|e| {
+                    warn!(
+                        "Summary report could not be read ({} byte body): {e}",
+                        body.len()
+                    );
+                    PolicyError::from(e)
+                })
             }
             400 => {
                 let error_text = response.text().await.unwrap_or_default();
@@ -1524,7 +1559,8 @@ impl<'a> PolicyApi<'a> {
             Err(
                 ref e @ (PolicyError::Unauthorized
                 | PolicyError::PermissionDenied
-                | PolicyError::InternalServerError),
+                | PolicyError::InternalServerError
+                | PolicyError::Api(VeracodeError::Serialization(_))),
             ) => {
                 match *e {
                     PolicyError::InternalServerError => info!(
@@ -1533,8 +1569,10 @@ impl<'a> PolicyApi<'a> {
                     PolicyError::Unauthorized | PolicyError::PermissionDenied => {
                         info!("Summary report access denied, falling back to getbuildinfo.do API")
                     }
-                    PolicyError::Api(_)
-                    | PolicyError::NotFound
+                    PolicyError::Api(_) => {
+                        info!("Summary report unreadable, falling back to getbuildinfo.do API")
+                    }
+                    PolicyError::NotFound
                     | PolicyError::InvalidConfig(_)
                     | PolicyError::ScanFailed(_)
                     | PolicyError::EvaluationError(_)
